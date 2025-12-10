@@ -1,0 +1,41 @@
+{
+  "strategy": "NostalgiaForInfinityX7",
+  "hyperopt_epoch": 9,
+  "hyperopt_date": "2025-12-10",
+  "total_epochs": 100,
+  "objective_score": -1.54915,
+  
+  "optimal_parameters": {
+    "minimal_roi": {
+      "0": 0.157,
+      "11": 0.101,
+      "65": 0.038,
+      "100": 0
+    },
+    "stoploss": -0.034,
+    "trailing_stop": true,
+    "trailing_stop_positive": 0.226,
+    "trailing_stop_positive_offset": 0.257,
+    "trailing_only_offset_is_reached": true
+  },
+  
+  "performance_metrics": {
+    "total_trades": 6,
+    "win_rate": 1.0,
+    "avg_profit_pct": 9.06,
+    "total_profit_usdt": 202.918,
+    "total_profit_pct": 2.03,
+    "sharpe_ratio": 1.55,
+    "avg_duration_minutes": 38,
+    "max_drawdown_pct": 0.0
+  },
+  
+  "comparison_to_baseline": {
+    "baseline_total_profit": 285.01,
+    "baseline_avg_duration_days": 4.16,
+    "optimized_profit_difference_pct": -28.8,
+    "duration_improvement_pct": 99.4,
+    "capital_efficiency_multiplier": 157.6,
+    "notes": "Optimized version achieves similar per-trade profits in 99.4% less time, dramatically improving capital efficiency"
+  }
+}

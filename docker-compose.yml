@@ -1,0 +1,261 @@
+version: '3.8'
+
+services:
+  # Message Queue for Signal Distribution
+  redis:
+    image: redis:7-alpine
+    container_name: swarm_redis
+    ports:
+      - "0.0.0.0:6379:6379"
+    volumes:
+      - redis_data:/data
+    command: redis-server --appendonly yes
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+    restart: unless-stopped
+    networks:
+      - swarm_network
+
+  # PostgreSQL for Signal Storage and Analytics
+  postgres:
+    image: postgres:15-alpine
+    container_name: swarm_postgres
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-swarm_db}
+      POSTGRES_USER: ${POSTGRES_USER:-swarm_user}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-changeme}
+    ports:
+      - "0.0.0.0:5434:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+      - ./docker/postgres/init.sql:/docker-entrypoint-initdb.d/init.sql
+    command: postgres -c shared_buffers=256MB
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-swarm_user}"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 90s
+    restart: unless-stopped
+    networks:
+      - swarm_network
+
+  # Signal Aggregator Service
+  signal_aggregator:
+    image: swarm_aggregator:latest
+    container_name: swarm_aggregator
+    ports:
+      - "0.0.0.0:8000:8000"
+    environment:
+      - REDIS_HOST=redis
+      - REDIS_PORT=6379
+      - POSTGRES_HOST=postgres
+      - POSTGRES_PORT=5432
+      - POSTGRES_DB=${POSTGRES_DB:-swarm_db}
+      - POSTGRES_USER=${POSTGRES_USER:-swarm_user}
+      - POSTGRES_PASSWORD=${POSTGRES_PASSWORD:-changeme}
+      - LOG_LEVEL=${LOG_LEVEL:-INFO}
+      - ANTHROPIC_API_KEY=${ANTHROPIC_API_KEY}
+      - OPENAI_API_KEY=${OPENAI_API_KEY}
+    dns:
+      - 8.8.8.8
+      - 8.8.4.4
+      - 1.1.1.1
+    volumes:
+      - ./aggregator:/app
+      - ./config:/config
+    depends_on:
+      redis:
+        condition: service_healthy
+      postgres:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8000/health"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+    restart: unless-stopped
+    networks:
+      - swarm_network
+
+  # Freqtrade Instance - NFI Strategy
+  freqtrade:
+    image: swarm_freqtrade:latest
+    container_name: swarm_freqtrade
+    network_mode: "host"
+    volumes:
+      - ./strategies:/freqtrade/user_data/strategies
+      - ./config/freqtrade_nfi.json:/freqtrade/user_data/config.json
+      - freqtrade_data:/freqtrade/user_data/data
+    command: trade --config user_data/config.json
+    environment:
+      - REDIS_HOST=localhost
+      - REDIS_PORT=6379
+      - FT_TELEGRAM_TOKEN=${FT_TELEGRAM_TOKEN}
+      - FT_TELEGRAM_CHAT_ID=${FT_TELEGRAM_CHAT_ID}
+    depends_on:
+      redis:
+        condition: service_healthy
+    restart: unless-stopped
+
+  # Freqtrade Webserver Instance
+  freqtrade_webserver:
+    image: swarm_freqtrade:latest
+    container_name: swarm_freqtrade_webserver
+    volumes:
+      - ./strategies:/freqtrade/user_data/strategies
+      - ./config/freqtrade_aggressive.json:/freqtrade/user_data/config_aggressive.json
+      - ./config/freqtrade_conservative.json:/freqtrade/user_data/config_conservative.json
+      - freqtrade_data:/freqtrade/user_data/data
+    command: webserver --config user_data/config_aggressive.json
+    ports:
+      - "0.0.0.0:3457:8080" # Freqtrade Web UI
+    environment:
+      - REDIS_HOST=redis
+      - REDIS_PORT=6379
+    dns:
+      - 8.8.8.8
+      - 8.8.4.4
+      - 1.1.1.1
+    depends_on:
+      redis:
+        condition: service_healthy
+      signal_aggregator:
+        condition: service_healthy
+    restart: unless-stopped
+    networks:
+      - swarm_network
+
+  n8n:
+    image: n8nio/n8n:latest
+    container_name: swarm_n8n
+    ports:
+      - "0.0.0.0:5679:5678"
+    environment:
+      - N8N_BASIC_AUTH_ACTIVE=true
+      - N8N_BASIC_AUTH_USER=${N8N_USER:-admin}
+      - N8N_BASIC_AUTH_PASSWORD=${N8N_PASSWORD:-changeme}
+      - DB_TYPE=postgresdb
+      - DB_POSTGRESDB_HOST=postgres
+      - DB_POSTGRESDB_PORT=5432
+      - DB_POSTGRESDB_DATABASE=n8n_db
+      - DB_POSTGRESDB_USER=${POSTGRES_USER:-swarm_user}
+      - DB_POSTGRESDB_PASSWORD=${POSTGRES_PASSWORD:-changeme}
+      - N8N_ENCRYPTION_KEY=${N8N_ENCRYPTION_KEY:-changeme_encryption_key}
+    volumes:
+      - n8n_data:/home/node/.n8n
+      - ./n8n-workflows:/workflows
+    depends_on:
+      postgres:
+        condition: service_healthy
+    restart: unless-stopped
+    networks:
+      - swarm_network
+
+  # Prometheus Monitoring
+  prometheus:
+    image: prom/prometheus:latest
+    container_name: swarm_prometheus
+    ports:
+      - "0.0.0.0:9090:9090"
+    volumes:
+      - ./monitoring/prometheus/prometheus.yml:/etc/prometheus/prometheus.yml
+      - ./monitoring/prometheus/alerts.yml:/etc/prometheus/alerts.yml
+      - prometheus_data:/prometheus
+    command:
+      - '--config.file=/etc/prometheus/prometheus.yml'
+      - '--storage.tsdb.path=/prometheus'
+      - '--web.console.libraries=/etc/prometheus/console_libraries'
+      - '--web.console.templates=/etc/prometheus/consoles'
+      - '--web.enable-lifecycle'
+    restart: unless-stopped
+    networks:
+      - swarm_network
+
+  # Grafana Visualization
+  grafana:
+    image: grafana/grafana:latest
+    container_name: swarm_grafana
+    ports:
+      - "0.0.0.0:3000:3000"
+    environment:
+      - GF_SECURITY_ADMIN_USER=${GRAFANA_USER:-admin}
+      - GF_SECURITY_ADMIN_PASSWORD=${GRAFANA_PASSWORD:-changeme}
+    volumes:
+      - grafana_data:/var/lib/grafana
+      - ./monitoring/grafana/dashboards:/etc/grafana/provisioning/dashboards
+      - ./monitoring/grafana/datasources:/etc/grafana/provisioning/datasources
+    depends_on:
+      - prometheus
+    restart: unless-stopped
+    networks:
+      - swarm_network
+
+  # Metrics Exporter for Signal Stats
+  metrics_exporter:
+    image: swarm_metrics:latest
+    container_name: swarm_metrics
+    environment:
+      - REDIS_HOST=redis
+      - REDIS_PORT=6379
+      - POSTGRES_HOST=postgres
+      - POSTGRES_PORT=5432
+      - POSTGRES_DB=${POSTGRES_DB:-swarm_db}
+      - POSTGRES_USER=${POSTGRES_USER:-swarm_user}
+      - POSTGRES_PASSWORD=${POSTGRES_PASSWORD:-changeme}
+    ports:
+      - "0.0.0.0:9091:9091"
+    depends_on:
+      redis:
+        condition: service_healthy
+      postgres:
+        condition: service_healthy
+    restart: unless-stopped
+    networks:
+      - swarm_network
+
+  # Strategy Repository Manager
+  strategy_manager:
+    build:
+      context: .
+      dockerfile: docker/strategy_manager/Dockerfile
+      network: host
+    container_name: swarm_strategy_manager
+    network_mode: host
+    environment:
+      - POSTGRES_HOST=172.18.0.1  # Docker bridge gateway IP
+      - POSTGRES_PORT=5434
+      - POSTGRES_DB=${POSTGRES_DB:-swarm_db}
+      - POSTGRES_USER=${POSTGRES_USER:-swarm_user}
+      - POSTGRES_PASSWORD=${POSTGRES_PASSWORD:-changeme}
+      - GITHUB_TOKEN=${GITHUB_TOKEN:-}
+      - TELEGRAM_ENABLED=${TELEGRAM_ENABLED:-true}
+      - TELEGRAM_BOT_TOKEN=${TELEGRAM_BOT_TOKEN:-}
+      - TELEGRAM_CHAT_ID=${TELEGRAM_CHAT_ID:-}
+      - ANTHROPIC_API_KEY=${ANTHROPIC_API_KEY:-}
+      - LOG_LEVEL=${LOG_LEVEL:-INFO}
+    volumes:
+      - ./strategies:/strategies
+      - ./strategy_manager:/app/strategy_manager
+      - ./ai_agents:/app/ai_agents
+      - ./backtesting:/backtesting
+    depends_on:
+      postgres:
+        condition: service_healthy
+    restart: "no"  # Manual start for now, will add scheduler later
+    command: ["python", "-m", "strategy_manager.strategy_sync"]
+
+volumes:
+  redis_data:
+  postgres_data:
+  freqtrade_data:
+  n8n_data:
+  prometheus_data:
+  grafana_data:
+
+networks:
+  swarm_network:
+    driver: bridge

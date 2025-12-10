@@ -1,0 +1,47 @@
+# Signal Aggregator Configuration
+
+# Redis Configuration
+redis:
+  host: redis
+  port: 6379
+  db: 0
+
+# PostgreSQL Configuration
+postgres:
+  host: postgres
+  port: 5432
+  database: swarm_db
+  user: swarm_user
+  password: changeme
+
+# Consensus Settings
+consensus:
+  min_confidence: 0.65
+  min_agreeing_signals: 2
+  signal_expiration_minutes: 15
+
+  # Source weights (higher = more influence)
+  source_weights:
+    market_analysis: 1.2
+    sentiment: 0.9
+    whale_tracking: 1.3
+    funding_rate: 1.0
+    technical: 1.1
+    on_chain: 1.2
+
+# Aggregation Loop Settings
+aggregation:
+  interval_seconds: 30
+  batch_size: 100
+
+# Logging
+logging:
+  level: INFO
+  format: "%(asctime)s - %(name)s - %(levelname)s - %(message)s"
+
+# API Server
+api:
+  host: 0.0.0.0
+  port: 8000
+  workers: 4
+  reload: false

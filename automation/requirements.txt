@@ -1,0 +1,28 @@
+# Automation System Requirements
+# Python 3.8+
+
+# Core dependencies
+pyyaml>=6.0
+pandas>=1.5.0
+numpy>=1.23.0
+
+# Optional dependencies
+# Uncomment as needed:
+
+# For FreqAI (Phase 5.5)
+# lightgbm>=3.3.0
+# optuna>=3.0.0
+# scikit-learn>=1.1.0
+
+# For HTML reports
+# markdown>=3.4.0
+# jinja2>=3.1.0
+
+# For Telegram notifications
+# python-telegram-bot>=20.0
+
+# For email notifications
+# (standard library smtplib is sufficient)
+
+# For Prometheus metrics
+# prometheus-client>=0.15.0

@@ -1,0 +1,16 @@
+AI Swarm Trading Bot - Shutdown Log
+Generated: Sat Dec  6 01:11:23 AM GMT 2025
+
+Stopped Services:
+- Freqtrade (host networking)
+- Signal Aggregator
+- PostgreSQL
+- Redis
+- Prometheus
+- Grafana
+- Metrics Exporter
+- n8n (if running)
+
+Status: All services gracefully stopped
+
+To restart: ./start_bot_updated.sh

@@ -1,0 +1,220 @@
+{
+  "uid": "trading-performance",
+  "title": "Trading Performance Dashboard",
+  "tags": ["trading", "performance", "pnl"],
+  "timezone": "utc",
+  "schemaVersion": 38,
+  "version": 1,
+  "refresh": "30s",
+  "time": {
+    "from": "now-24h",
+    "to": "now"
+  },
+  "panels": [
+    {
+      "id": 1,
+      "title": "Total P&L",
+      "type": "stat",
+      "gridPos": {"x": 0, "y": 0, "w": 6, "h": 6},
+      "targets": [
+        {
+          "expr": "sum(trade_profit_total)",
+          "refId": "A"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "currencyUSD",
+          "color": {"mode": "thresholds"},
+          "thresholds": {
+            "steps": [
+              {"value": -1000, "color": "red"},
+              {"value": 0, "color": "yellow"},
+              {"value": 100, "color": "green"}
+            ]
+          }
+        }
+      }
+    },
+    {
+      "id": 2,
+      "title": "Win Rate %",
+      "type": "gauge",
+      "gridPos": {"x": 6, "y": 0, "w": 6, "h": 6},
+      "targets": [
+        {
+          "expr": "(sum(trades_won) / sum(trades_total)) * 100",
+          "refId": "A"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "min": 0,
+          "max": 100,
+          "unit": "percent",
+          "thresholds": {
+            "steps": [
+              {"value": 0, "color": "red"},
+              {"value": 45, "color": "yellow"},
+              {"value": 55, "color": "green"}
+            ]
+          }
+        }
+      }
+    },
+    {
+      "id": 3,
+      "title": "Active Trades",
+      "type": "stat",
+      "gridPos": {"x": 12, "y": 0, "w": 6, "h": 6},
+      "targets": [
+        {
+          "expr": "active_trades_count",
+          "refId": "A"
+        }
+      ]
+    },
+    {
+      "id": 4,
+      "title": "Total Trades (24h)",
+      "type": "stat",
+      "gridPos": {"x": 18, "y": 0, "w": 6, "h": 6},
+      "targets": [
+        {
+          "expr": "increase(trades_total[24h])",
+          "refId": "A"
+        }
+      ]
+    },
+    {
+      "id": 5,
+      "title": "P&L Over Time",
+      "type": "graph",
+      "gridPos": {"x": 0, "y": 6, "w": 24, "h": 8},
+      "targets": [
+        {
+          "expr": "cumulative_pnl",
+          "legendFormat": "Cumulative P&L",
+          "refId": "A"
+        },
+        {
+          "expr": "rolling_pnl_24h",
+          "legendFormat": "24h Rolling P&L",
+          "refId": "B"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "currencyUSD"
+        }
+      }
+    },
+    {
+      "id": 6,
+      "title": "Trades by Instance",
+      "type": "piechart",
+      "gridPos": {"x": 0, "y": 14, "w": 8, "h": 8},
+      "targets": [
+        {
+          "expr": "trades_by_instance",
+          "legendFormat": "{{instance}}",
+          "refId": "A"
+        }
+      ]
+    },
+    {
+      "id": 7,
+      "title": "Trades by Pair",
+      "type": "bargauge",
+      "gridPos": {"x": 8, "y": 14, "w": 8, "h": 8},
+      "targets": [
+        {
+          "expr": "trades_by_pair",
+          "legendFormat": "{{pair}}",
+          "refId": "A"
+        }
+      ]
+    },
+    {
+      "id": 8,
+      "title": "Average Trade Duration",
+      "type": "stat",
+      "gridPos": {"x": 16, "y": 14, "w": 8, "h": 8},
+      "targets": [
+        {
+          "expr": "avg(trade_duration_minutes)",
+          "refId": "A"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "m"
+        }
+      }
+    },
+    {
+      "id": 9,
+      "title": "Confidence vs Profit Correlation",
+      "type": "graph",
+      "gridPos": {"x": 0, "y": 22, "w": 12, "h": 8},
+      "targets": [
+        {
+          "expr": "avg(trade_profit) by (confidence_bucket)",
+          "legendFormat": "Confidence {{confidence_bucket}}",
+          "refId": "A"
+        }
+      ]
+    },
+    {
+      "id": 10,
+      "title": "Drawdown",
+      "type": "graph",
+      "gridPos": {"x": 12, "y": 22, "w": 12, "h": 8},
+      "targets": [
+        {
+          "expr": "current_drawdown_pct",
+          "legendFormat": "Drawdown %",
+          "refId": "A"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percent",
+          "color": {"mode": "thresholds"},
+          "thresholds": {
+            "steps": [
+              {"value": -20, "color": "red"},
+              {"value": -10, "color": "yellow"},
+              {"value": 0, "color": "green"}
+            ]
+          }
+        }
+      }
+    },
+    {
+      "id": 11,
+      "title": "Leverage Usage Distribution",
+      "type": "histogram",
+      "gridPos": {"x": 0, "y": 30, "w": 12, "h": 8},
+      "targets": [
+        {
+          "expr": "histogram_quantile(0.5, leverage_distribution)",
+          "legendFormat": "Median Leverage",
+          "refId": "A"
+        }
+      ]
+    },
+    {
+      "id": 12,
+      "title": "Signal Quality vs Outcome",
+      "type": "heatmap",
+      "gridPos": {"x": 12, "y": 30, "w": 12, "h": 8},
+      "targets": [
+        {
+          "expr": "trade_outcome_by_quality",
+          "refId": "A"
+        }
+      ]
+    }
+  ]
+}

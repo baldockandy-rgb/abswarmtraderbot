@@ -1,0 +1,345 @@
+# Prometheus Alert Rules for AI Swarm Trading Bot
+
+groups:
+  - name: signal_aggregator_alerts
+    interval: 30s
+    rules:
+      # High signal processing latency
+      - alert: HighSignalProcessingLatency
+        expr: signal_processing_duration_seconds > 5
+        for: 5m
+        labels:
+          severity: warning
+          component: aggregator
+        annotations:
+          summary: "High signal processing latency detected"
+          description: "Signal processing taking longer than 5 seconds for {{ $value }} seconds"
+
+      # Low consensus confidence
+      - alert: LowConsensusConfidence
+        expr: avg_over_time(consensus_confidence[5m]) < 0.6
+        for: 10m
+        labels:
+          severity: warning
+          component: aggregator
+        annotations:
+          summary: "Consensus confidence below threshold"
+          description: "Average consensus confidence is {{ $value }}, below 0.6 threshold"
+
+      # No signals received
+      - alert: NoSignalsReceived
+        expr: rate(signals_received_total[5m]) == 0
+        for: 10m
+        labels:
+          severity: critical
+          component: aggregator
+        annotations:
+          summary: "No signals received from AI agents"
+          description: "No signals have been received in the last 10 minutes"
+
+      # High signal rejection rate
+      - alert: HighSignalRejectionRate
+        expr: rate(signals_rejected_total[5m]) / rate(signals_received_total[5m]) > 0.3
+        for: 5m
+        labels:
+          severity: warning
+          component: aggregator
+        annotations:
+          summary: "High signal rejection rate"
+          description: "{{ $value | humanizePercentage }} of signals are being rejected"
+
+  - name: database_alerts
+    interval: 30s
+    rules:
+      # PostgreSQL connection failures
+      - alert: PostgreSQLConnectionFailure
+        expr: postgres_up == 0
+        for: 2m
+        labels:
+          severity: critical
+          component: database
+        annotations:
+          summary: "PostgreSQL connection failure"
+          description: "Unable to connect to PostgreSQL database"
+
+      # High database query latency
+      - alert: HighDatabaseLatency
+        expr: postgres_query_duration_seconds > 1
+        for: 5m
+        labels:
+          severity: warning
+          component: database
+        annotations:
+          summary: "High database query latency"
+          description: "Database queries taking longer than 1 second: {{ $value }}s"
+
+      # Database disk space low
+      - alert: DatabaseDiskSpaceLow
+        expr: postgres_disk_usage_percent > 80
+        for: 10m
+        labels:
+          severity: warning
+          component: database
+        annotations:
+          summary: "Database disk space running low"
+          description: "Database disk usage at {{ $value }}%"
+
+  - name: redis_alerts
+    interval: 30s
+    rules:
+      # Redis connection failures
+      - alert: RedisConnectionFailure
+        expr: redis_up == 0
+        for: 2m
+        labels:
+          severity: critical
+          component: redis
+        annotations:
+          summary: "Redis connection failure"
+          description: "Unable to connect to Redis"
+
+      # High Redis memory usage
+      - alert: HighRedisMemoryUsage
+        expr: redis_memory_used_bytes / redis_memory_max_bytes > 0.9
+        for: 5m
+        labels:
+          severity: warning
+          component: redis
+        annotations:
+          summary: "Redis memory usage high"
+          description: "Redis memory usage at {{ $value | humanizePercentage }}"
+
+      # Redis queue overflow
+      - alert: RedisQueueOverflow
+        expr: redis_list_length{queue="signals"} > 10000
+        for: 5m
+        labels:
+          severity: warning
+          component: redis
+        annotations:
+          summary: "Redis signal queue overflow"
+          description: "Signal queue has {{ $value }} items pending"
+
+  - name: freqtrade_alerts
+    interval: 60s
+    rules:
+      # Freqtrade instance down
+      - alert: FreqtradeInstanceDown
+        expr: freqtrade_up == 0
+        for: 5m
+        labels:
+          severity: critical
+          component: freqtrade
+        annotations:
+          summary: "Freqtrade instance {{ $labels.instance }} is down"
+          description: "Freqtrade instance has been down for more than 5 minutes"
+
+      # High loss rate
+      - alert: HighLossRate
+        expr: rate(freqtrade_closed_trades_total{result="loss"}[1h]) / rate(freqtrade_closed_trades_total[1h]) > 0.6
+        for: 30m
+        labels:
+          severity: warning
+          component: trading
+        annotations:
+          summary: "High loss rate on {{ $labels.instance }}"
+          description: "Loss rate at {{ $value | humanizePercentage }} over the last hour"
+
+      # Large drawdown
+      - alert: LargeDrawdown
+        expr: (freqtrade_starting_balance - freqtrade_current_balance) / freqtrade_starting_balance > 0.1
+        for: 5m
+        labels:
+          severity: critical
+          component: trading
+        annotations:
+          summary: "Large drawdown on {{ $labels.instance }}"
+          description: "Account drawdown at {{ $value | humanizePercentage }}"
+
+      # Too many open positions
+      - alert: TooManyOpenPositions
+        expr: freqtrade_open_trades > freqtrade_max_open_trades * 0.9
+        for: 10m
+        labels:
+          severity: warning
+          component: trading
+        annotations:
+          summary: "High number of open positions"
+          description: "{{ $value }} open trades, approaching max limit"
+
+  - name: system_alerts
+    interval: 60s
+    rules:
+      # High CPU usage
+      - alert: HighCPUUsage
+        expr: (100 - (avg by (instance) (irate(node_cpu_seconds_total{mode="idle"}[5m])) * 100)) > 80
+        for: 10m
+        labels:
+          severity: warning
+          component: system
+        annotations:
+          summary: "High CPU usage on {{ $labels.instance }}"
+          description: "CPU usage at {{ $value }}%"
+
+      # High memory usage
+      - alert: HighMemoryUsage
+        expr: (1 - (node_memory_MemAvailable_bytes / node_memory_MemTotal_bytes)) * 100 > 85
+        for: 10m
+        labels:
+          severity: warning
+          component: system
+        annotations:
+          summary: "High memory usage on {{ $labels.instance }}"
+          description: "Memory usage at {{ $value }}%"
+
+      # Disk space low
+      - alert: DiskSpaceLow
+        expr: (node_filesystem_avail_bytes{mountpoint="/"} / node_filesystem_size_bytes{mountpoint="/"}) * 100 < 20
+        for: 10m
+        labels:
+          severity: warning
+          component: system
+        annotations:
+          summary: "Low disk space on {{ $labels.instance }}"
+          description: "Only {{ $value }}% disk space remaining"
+
+  - name: api_alerts
+    interval: 30s
+    rules:
+      # High API error rate
+      - alert: HighAPIErrorRate
+        expr: rate(http_requests_total{status=~"5.."}[5m]) / rate(http_requests_total[5m]) > 0.05
+        for: 5m
+        labels:
+          severity: warning
+          component: api
+        annotations:
+          summary: "High API error rate"
+          description: "API error rate at {{ $value | humanizePercentage }}"
+
+      # Slow API responses
+      - alert: SlowAPIResponses
+        expr: histogram_quantile(0.95, rate(http_request_duration_seconds_bucket[5m])) > 2
+        for: 5m
+        labels:
+          severity: warning
+          component: api
+        annotations:
+          summary: "Slow API responses"
+          description: "95th percentile response time is {{ $value }}s"
+
+      # API rate limit approaching
+      - alert: APIRateLimitApproaching
+        expr: api_rate_limit_remaining / api_rate_limit_total < 0.2
+        for: 5m
+        labels:
+          severity: warning
+          component: api
+        annotations:
+          summary: "API rate limit approaching"
+          description: "Only {{ $value | humanizePercentage }} of rate limit remaining"
+
+  - name: trading_quality_alerts
+    interval: 60s
+    rules:
+      # High signal conflict rate
+      - alert: HighSignalConflictRate
+        expr: rate(consensus_conflicts_total[10m]) / rate(consensus_generated_total[10m]) > 0.4
+        for: 15m
+        labels:
+          severity: warning
+          component: trading
+        annotations:
+          summary: "High signal conflict rate detected"
+          description: "{{ $value | humanizePercentage }} of consensus signals have high conflict"
+
+      # Low quality signals
+      - alert: LowQualitySignals
+        expr: avg_over_time(consensus_quality_score[15m]) < 0.4
+        for: 20m
+        labels:
+          severity: warning
+          component: trading
+        annotations:
+          summary: "Low quality consensus signals"
+          description: "Average quality score at {{ $value }}, below 0.4 threshold"
+
+      # Source performance degradation
+      - alert: SourcePerformanceDegradation
+        expr: source_success_rate < 0.3
+        for: 1h
+        labels:
+          severity: warning
+          component: trading
+        annotations:
+          summary: "Agent {{ $labels.source }} performance degraded"
+          description: "Success rate at {{ $value | humanizePercentage }}, below 30%"
+
+      # Rapid consecutive losses
+      - alert: RapidConsecutiveLosses
+        expr: increase(consecutive_losses[30m]) >= 5
+        for: 5m
+        labels:
+          severity: critical
+          component: trading
+        annotations:
+          summary: "5 or more consecutive losses detected"
+          description: "{{ $value }} consecutive losing trades in the last 30 minutes"
+
+      # Abnormal position size
+      - alert: AbnormalPositionSize
+        expr: current_position_size_usd > max_position_size_usd * 1.5
+        for: 1m
+        labels:
+          severity: critical
+          component: trading
+        annotations:
+          summary: "Position size exceeds safety threshold"
+          description: "Current position ${{ $value }}, exceeds max by 50%"
+
+      # Leverage too high with low quality
+      - alert: HighLeverageLowQuality
+        expr: (current_leverage > 2) and (consensus_quality_score < 0.5)
+        for: 5m
+        labels:
+          severity: critical
+          component: trading
+        annotations:
+          summary: "High leverage with low quality signal"
+          description: "Leverage {{ $value }}x with quality score < 0.5"
+
+  - name: agent_health_alerts
+    interval: 60s
+    rules:
+      # Agent stopped sending signals
+      - alert: AgentStopped
+        expr: time() - agent_last_signal_timestamp > 600
+        for: 5m
+        labels:
+          severity: warning
+          component: agents
+        annotations:
+          summary: "Agent {{ $labels.source }} stopped sending signals"
+          description: "No signals from {{ $labels.source }} for over 10 minutes"
+
+      # Low agent diversity
+      - alert: LowAgentDiversity
+        expr: count(agent_active_sources) < 2
+        for: 15m
+        labels:
+          severity: warning
+          component: agents
+        annotations:
+          summary: "Low agent diversity"
+          description: "Only {{ $value }} unique agents providing signals"
+
+      # Single agent dominating
+      - alert: SingleAgentDominating
+        expr: (signals_by_source / sum(signals_by_source)) > 0.7
+        for: 30m
+        labels:
+          severity: warning
+          component: agents
+        annotations:
+          summary: "Single agent dominating signal flow"
+          description: "{{ $labels.source }} providing {{ $value | humanizePercentage }} of all signals"

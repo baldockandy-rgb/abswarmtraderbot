@@ -1,0 +1,229 @@
+# Automation System Configuration
+# AI Swarm Trading Bot
+
+# General settings
+general:
+  freqtrade_container: "swarm_freqtrade"
+  data_dir: "/freqtrade/user_data/data/binance/futures"
+  strategies_dir: "/freqtrade/user_data/strategies"
+  results_dir: "/freqtrade/user_data/backtest_results"
+
+# Logging configuration
+logging:
+  level: "INFO"  # DEBUG, INFO, WARNING, ERROR
+  log_dir: "./automation/logs"
+  console_output: true
+  rotation_size_mb: 10
+  keep_backups: 10
+
+# Data management
+data:
+  exchange: "binance"
+  trading_mode: "futures"
+  default_pairs:
+    - "BNB/USDT:USDT"
+    - "XRP/USDT:USDT"
+    - "BTC/USDT:USDT"
+    - "ETH/USDT:USDT"
+    - "SOL/USDT:USDT"
+  default_timeframes:
+    - "5m"
+    - "15m"
+    - "1h"
+    - "4h"
+    - "1d"
+  data_retention_days: 365  # Keep 1 year of data
+  download_timeout_seconds: 300
+
+# Backtest settings
+backtest:
+  default_strategy: "NostalgiaForInfinityX7"
+  default_breakdown: "day"  # day, week, month
+  export_trades: true
+  timeout_seconds: 600
+
+# Weekly backtest pipeline
+weekly_backtest:
+  enabled: true
+  schedule_cron: "0 2 * * 0"  # Sunday 02:00 UTC
+  timerange_days: 90  # Backtest last 90 days
+  pairs:  # Use data.default_pairs if not specified
+  breakdown: "week"
+
+  # Alert conditions (trigger warnings)
+  alert_conditions:
+    min_win_rate: 0.45  # Alert if win rate < 45%
+    max_drawdown: 0.15  # Alert if drawdown > 15%
+    min_trades: 5       # Alert if < 5 trades in period
+    profit_drop_pct: 30 # Alert if profit drops >30% vs previous
+
+# Monthly hyperopt pipeline
+monthly_hyperopt:
+  enabled: true
+  schedule_cron: "0 4 1-7 * 0"  # 1st Sunday 04:00 UTC
+
+  # Training configuration
+  training_days: 120
+  validation_days: 30
+  epochs: 100
+  parallel_jobs: 6
+
+  # Optimization spaces
+  spaces:
+    - "roi"
+    - "stoploss"
+    - "trailing"
+
+  # Loss function
+  hyperopt_loss: "SharpeHyperOptLoss"
+  min_trades: 5
+
+  # Pairs to optimize on (should have best data)
+  pairs:
+    - "BNB/USDT:USDT"
+    - "XRP/USDT:USDT"
+
+# Parameter decision engine
+decision_engine:
+  # Criteria for auto-applying new parameters
+  auto_apply_criteria:
+    min_sharpe_improvement_pct: 10     # Must improve Sharpe by 10%
+    min_trades_training: 5             # Must have 5+ trades in training
+    min_trades_validation: 3           # Must have 3+ trades in validation
+    validation_must_profit: true       # Validation must be profitable
+    max_validation_drawdown: 0.15      # Validation drawdown must be <15%
+    min_win_rate: 0.45                 # Win rate must be ≥45%
+    statistical_significance_alpha: 0.05  # p-value threshold
+
+  # Parameter change limits (safety)
+  max_change_pct:
+    roi: 50        # Max ±50% change in ROI values
+    stoploss: 30   # Max ±30% change in stoploss
+    trailing: 40   # Max ±40% change in trailing values
+
+  # If criteria not met, action to take
+  on_criteria_fail: "manual_review"  # manual_review or reject
+
+# Gradual rollout configuration
+gradual_rollout:
+  enabled: true
+  stages:
+    - name: "paper"
+      duration_days: 7
+      stake_pct: 0      # Paper trading only
+    - name: "small"
+      duration_days: 7
+      stake_pct: 10     # 10% of normal stake
+    - name: "medium"
+      duration_days: 7
+      stake_pct: 50     # 50% of normal stake
+    - name: "full"
+      duration_days: null
+      stake_pct: 100    # Full stake
+
+  # Advancement criteria (must meet to move to next stage)
+  advance_criteria:
+    no_critical_errors: true
+    min_win_rate: 0.40
+    max_drawdown: 0.20
+    min_trades: 2
+
+# Auto-rollback triggers
+auto_rollback:
+  enabled: true
+  conditions:
+    consecutive_losses: 5            # 5 losses in a row
+    drawdown_threshold: 0.20         # 20% drawdown
+    win_rate_threshold: 0.30         # Win rate below 30%
+    profit_threshold: -0.10          # -10% total profit
+    error_rate_threshold: 0.10       # 10% error rate
+
+# Circuit breakers (emergency stops)
+circuit_breakers:
+  enabled: true
+  conditions:
+    daily_loss_limit: -500           # Max -500 USDT loss per day
+    account_drawdown_limit: 0.25     # Max 25% account drawdown
+    error_spike: 10                  # More than 10 errors in 1 hour
+    unreachable_exchange: 5          # Exchange unreachable for 5 min
+
+  # Action when triggered
+  action: "stop_all_trading"  # stop_all_trading or pause_automation
+
+# Notification settings
+notifications:
+  telegram:
+    enabled: false  # Set to true and add bot token
+    bot_token: ""   # Your Telegram bot token
+    chat_id: ""     # Your Telegram chat ID
+    notify_on:
+      - "parameter_applied"
+      - "parameter_rejected"
+      - "weekly_backtest_complete"
+      - "hyperopt_complete"
+      - "alert_warning"
+      - "alert_error"
+      - "circuit_breaker_triggered"
+
+  email:
+    enabled: false  # Set to true and configure SMTP
+    smtp_server: ""
+    smtp_port: 587
+    username: ""
+    password: ""
+    from_address: ""
+    to_addresses: []
+    notify_on:
+      - "weekly_report"
+      - "monthly_report"
+      - "alert_error"
+
+# Report settings
+reports:
+  weekly:
+    enabled: true
+    format: "markdown"  # markdown, html, text
+    include_charts: false  # Requires matplotlib
+
+  monthly:
+    enabled: true
+    format: "html"
+    include_charts: false
+
+# Archive settings
+archive:
+  parameters:
+    keep_versions: 20  # Keep last 20 parameter versions
+    auto_cleanup: true
+
+  backtest_results:
+    keep_days: 90
+    auto_cleanup: true
+
+  hyperopt_results:
+    keep_count: 10  # Keep last 10 hyperopt runs
+    auto_cleanup: true
+
+# Prometheus metrics export
+prometheus:
+  enabled: false  # Set to true if you want metrics
+  port: 9091
+  export_interval_seconds: 60
+
+# Advanced: FreqAI settings (Quarterly pipeline)
+freqai:
+  enabled: false  # Enable when ready to use FreqAI
+  schedule_cron: "0 6 1 1,4,7,10 *"  # Jan/Apr/Jul/Oct 1st, 06:00 UTC
+
+  training:
+    data_period_days: 365
+    train_split: 0.60
+    validation_split: 0.20
+    test_split: 0.20
+    algorithm: "LightGBM"
+    trials: 50  # Optuna trials for hyperparameter tuning
+
+  deployment:
+    min_improvement_pct: 10  # Must improve baseline by 10%
+    gradual_stake_pct: [10, 50, 100]  # Gradual rollout percentages
+    rollout_duration_days: 7  # Days between rollout stages

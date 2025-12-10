@@ -1,0 +1,31 @@
+# Alternative Freqtrade configuration using host networking
+# This bypasses Docker's DNS issues by using the host's network stack directly
+
+version: '3.8'
+
+services:
+  # Freqtrade with host networking (DNS workaround)
+  freqtrade_hostnet:
+    build:
+      context: ./docker/freqtrade
+      dockerfile: Dockerfile
+    image: swarm_freqtrade:latest
+    container_name: swarm_freqtrade_hostnet
+    network_mode: "host"
+    volumes:
+      - ./strategies:/freqtrade/user_data/strategies
+      - ./config/freqtrade_aggressive.json:/freqtrade/user_data/config_aggressive.json
+      - ./config/freqtrade_conservative.json:/freqtrade/user_data/config_conservative.json
+      - freqtrade_data:/freqtrade/user_data/data
+    command: trade --config user_data/config_aggressive.json --config user_data/config_conservative.json
+    environment:
+      - REDIS_HOST=localhost
+      - REDIS_PORT=6379
+      - FT_TELEGRAM_TOKEN=${FT_TELEGRAM_TOKEN}
+      - FT_TELEGRAM_CHAT_ID=${FT_TELEGRAM_CHAT_ID}
+    restart: unless-stopped
+
+volumes:
+  freqtrade_data:
+    external: true
+    name: abswarmtraderbot_freqtrade_data

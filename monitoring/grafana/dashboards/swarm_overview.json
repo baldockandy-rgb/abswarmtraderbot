@@ -1,0 +1,180 @@
+{
+  "uid": "swarm-overview",
+  "title": "AI Swarm Trading Bot - Overview",
+  "tags": ["trading", "ai", "swarm"],
+  "timezone": "utc",
+  "schemaVersion": 38,
+  "version": 1,
+  "refresh": "10s",
+  "time": {
+    "from": "now-1h",
+    "to": "now"
+  },
+  "panels": [
+    {
+      "id": 1,
+      "title": "Signal Flow Rate",
+      "type": "graph",
+      "gridPos": {"x": 0, "y": 0, "w": 12, "h": 8},
+      "targets": [
+        {
+          "expr": "rate(signals_received_total[5m])",
+          "legendFormat": "Signals/sec",
+          "refId": "A"
+        }
+      ]
+    },
+    {
+      "id": 2,
+      "title": "Consensus Generation Rate",
+      "type": "graph",
+      "gridPos": {"x": 12, "y": 0, "w": 12, "h": 8},
+      "targets": [
+        {
+          "expr": "rate(consensus_generated_total[5m])",
+          "legendFormat": "Consensus/sec",
+          "refId": "A"
+        }
+      ]
+    },
+    {
+      "id": 3,
+      "title": "Signal Sources Distribution",
+      "type": "piechart",
+      "gridPos": {"x": 0, "y": 8, "w": 8, "h": 8},
+      "targets": [
+        {
+          "expr": "signals_by_source",
+          "legendFormat": "{{source}}",
+          "refId": "A"
+        }
+      ]
+    },
+    {
+      "id": 4,
+      "title": "Average Signal Confidence",
+      "type": "gauge",
+      "gridPos": {"x": 8, "y": 8, "w": 8, "h": 8},
+      "targets": [
+        {
+          "expr": "avg(signal_confidence)",
+          "refId": "A"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "min": 0,
+          "max": 1,
+          "thresholds": {
+            "steps": [
+              {"value": 0, "color": "red"},
+              {"value": 0.5, "color": "yellow"},
+              {"value": 0.7, "color": "green"}
+            ]
+          }
+        }
+      }
+    },
+    {
+      "id": 5,
+      "title": "Conflicts Detected",
+      "type": "stat",
+      "gridPos": {"x": 16, "y": 8, "w": 8, "h": 8},
+      "targets": [
+        {
+          "expr": "consensus_conflicts_total",
+          "refId": "A"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "color": {"mode": "thresholds"},
+          "thresholds": {
+            "steps": [
+              {"value": 0, "color": "green"},
+              {"value": 5, "color": "yellow"},
+              {"value": 10, "color": "red"}
+            ]
+          }
+        }
+      }
+    },
+    {
+      "id": 6,
+      "title": "Pending Signals in Buffer",
+      "type": "graph",
+      "gridPos": {"x": 0, "y": 16, "w": 12, "h": 8},
+      "targets": [
+        {
+          "expr": "pending_signals_count",
+          "legendFormat": "Pending Signals",
+          "refId": "A"
+        }
+      ]
+    },
+    {
+      "id": 7,
+      "title": "Database Connection Status",
+      "type": "stat",
+      "gridPos": {"x": 12, "y": 16, "w": 6, "h": 4},
+      "targets": [
+        {
+          "expr": "postgres_connected",
+          "refId": "A"
+        }
+      ],
+      "mappings": [
+        {"value": 1, "text": "Connected", "color": "green"},
+        {"value": 0, "text": "Disconnected", "color": "red"}
+      ]
+    },
+    {
+      "id": 8,
+      "title": "Redis Connection Status",
+      "type": "stat",
+      "gridPos": {"x": 18, "y": 16, "w": 6, "h": 4},
+      "targets": [
+        {
+          "expr": "redis_connected",
+          "refId": "A"
+        }
+      ],
+      "mappings": [
+        {"value": 1, "text": "Connected", "color": "green"},
+        {"value": 0, "text": "Disconnected", "color": "red"}
+      ]
+    },
+    {
+      "id": 9,
+      "title": "Quality Score Over Time",
+      "type": "graph",
+      "gridPos": {"x": 0, "y": 24, "w": 24, "h": 8},
+      "targets": [
+        {
+          "expr": "avg(consensus_quality_score)",
+          "legendFormat": "Avg Quality",
+          "refId": "A"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "min": 0,
+          "max": 1
+        }
+      }
+    },
+    {
+      "id": 10,
+      "title": "Source Performance History",
+      "type": "graph",
+      "gridPos": {"x": 0, "y": 32, "w": 24, "h": 8},
+      "targets": [
+        {
+          "expr": "source_success_rate",
+          "legendFormat": "{{source}}",
+          "refId": "A"
+        }
+      ]
+    }
+  ]
+}

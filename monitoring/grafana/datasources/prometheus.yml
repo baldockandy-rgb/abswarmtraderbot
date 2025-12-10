@@ -1,0 +1,29 @@
+# Grafana Datasource Configuration
+
+apiVersion: 1
+
+datasources:
+  - name: Prometheus
+    type: prometheus
+    access: proxy
+    url: http://prometheus:9090
+    isDefault: true
+    editable: true
+    jsonData:
+      timeInterval: '15s'
+      httpMethod: POST
+    version: 1
+
+  - name: PostgreSQL
+    type: postgres
+    url: postgres:5432
+    database: swarm_db
+    user: swarm_user
+    secureJsonData:
+      password: U9ixBDl34rv9eJrAVVWGFJAae
+    jsonData:
+      sslmode: 'disable'
+      maxOpenConns: 10
+      maxIdleConns: 10
+      connMaxLifetime: 14400
+    version: 1

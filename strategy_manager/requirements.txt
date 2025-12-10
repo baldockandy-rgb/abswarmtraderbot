@@ -1,0 +1,17 @@
+# Minimal requirements for Strategy Manager
+# Core dependencies only
+
+# Database
+psycopg2-binary==2.9.9
+
+# GitHub Integration
+PyGithub==2.1.1
+
+# Configuration
+python-dotenv==1.0.0
+
+# HTTP Requests
+requests==2.31.0
+
+# Telegram (optional)
+python-telegram-bot==20.7
