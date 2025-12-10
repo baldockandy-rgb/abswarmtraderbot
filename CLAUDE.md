@@ -6,9 +6,448 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## 🔄 CURRENT SESSION STATUS (December 10, 2025)
 
+**Last Completed**: Expert Code Audit ✅
+
+**Current Priority**: Infrastructure Reliability Improvements (CRITICAL before live trading)
+
+---
+
+## 🚨 CRITICAL IMPROVEMENT ROADMAP (December 2025)
+
+An expert audit identified critical issues that must be fixed before live trading. Below is the prioritized implementation plan with detailed steps for each task.
+
+### Audit Summary
+- **Overall Score**: 6.5/10 - Solid foundation with critical reliability gaps
+- **Blocking Issues**: 5 critical, 7 high priority
+- **Status**: DO NOT use for live trading until critical issues resolved
+
+### Priority 1: CRITICAL (Must Fix Before Any Live Trading)
+
+#### Task 1.1: Create Missing PostgreSQL init.sql Schema
+**Status**: ❌ BLOCKING - System cannot start without this
+**File**: `docker/postgres/init.sql` (CREATE NEW)
+**Issue**: docker-compose.yml references this file but it doesn't exist
+
+**Implementation Steps**:
+1. Create directory if missing: `mkdir -p docker/postgres`
+2. Create `docker/postgres/init.sql` with the following tables:
+   - `signals` - Store all incoming agent signals
+   - `consensus_signals` - Store generated consensus
+   - `trades` - Track trade execution history
+   - `source_performance_history` - Agent performance tracking
+3. Add appropriate indexes for query performance
+4. Add views for analytics: `signal_analytics`, `consensus_performance`
+5. Test by running: `docker-compose up -d postgres` and checking tables exist
+
+**Required Schema** (based on code analysis):
+```sql
+-- signals table
+CREATE TABLE signals (
+    id SERIAL PRIMARY KEY,
+    source VARCHAR(50) NOT NULL,
+    signal_type VARCHAR(20) NOT NULL,
+    pair VARCHAR(20) NOT NULL,
+    confidence DECIMAL(5,4) NOT NULL CHECK (confidence >= 0 AND confidence <= 1),
+    timeframe VARCHAR(10) NOT NULL,
+    timestamp TIMESTAMP WITH TIME ZONE DEFAULT NOW(),
+    metadata JSONB DEFAULT '{}',
+    reasoning TEXT
+);
+CREATE INDEX idx_signals_pair_timeframe ON signals(pair, timeframe);
+CREATE INDEX idx_signals_timestamp ON signals(timestamp);
+CREATE INDEX idx_signals_source ON signals(source);
+
+-- consensus_signals table
+CREATE TABLE consensus_signals (
+    id SERIAL PRIMARY KEY,
+    pair VARCHAR(20) NOT NULL,
+    signal_type VARCHAR(20) NOT NULL,
+    confidence DECIMAL(5,4) NOT NULL,
+    timeframe VARCHAR(10) NOT NULL,
+    timestamp TIMESTAMP WITH TIME ZONE DEFAULT NOW(),
+    contributing_signals INTEGER NOT NULL,
+    weighted_score DECIMAL(10,6) NOT NULL,
+    sources JSONB NOT NULL,
+    metadata JSONB DEFAULT '{}'
+);
+CREATE INDEX idx_consensus_pair_timeframe ON consensus_signals(pair, timeframe);
+CREATE INDEX idx_consensus_timestamp ON consensus_signals(timestamp);
+
+-- trades table
+CREATE TABLE trades (
+    id SERIAL PRIMARY KEY,
+    pair VARCHAR(20) NOT NULL,
+    side VARCHAR(10) NOT NULL,
+    entry_price DECIMAL(20,8),
+    exit_price DECIMAL(20,8),
+    amount DECIMAL(20,8),
+    profit_pct DECIMAL(10,4),
+    consensus_signal_id INTEGER REFERENCES consensus_signals(id),
+    freqtrade_instance VARCHAR(50),
+    open_timestamp TIMESTAMP WITH TIME ZONE,
+    close_timestamp TIMESTAMP WITH TIME ZONE,
+    status VARCHAR(20) DEFAULT 'open',
+    metadata JSONB DEFAULT '{}'
+);
+CREATE INDEX idx_trades_pair ON trades(pair);
+CREATE INDEX idx_trades_status ON trades(status);
+
+-- source_performance_history table
+CREATE TABLE source_performance_history (
+    id SERIAL PRIMARY KEY,
+    source VARCHAR(50) NOT NULL,
+    timestamp TIMESTAMP WITH TIME ZONE DEFAULT NOW(),
+    success_rate DECIMAL(5,4) NOT NULL,
+    total_signals INTEGER NOT NULL,
+    successful_signals INTEGER NOT NULL
+);
+CREATE INDEX idx_performance_source ON source_performance_history(source);
+CREATE INDEX idx_performance_timestamp ON source_performance_history(timestamp);
+
+-- Create n8n database (required by docker-compose)
+CREATE DATABASE n8n_db;
+```
+
+---
+
+#### Task 1.2: Fix Hardcoded Default Passwords
+**Status**: ❌ Security vulnerability
+**Files**: `aggregator/api.py:101`
+**Issue**: Default password "changeme" if env var not set
+
+**Implementation Steps**:
+1. Edit `aggregator/api.py` line 101
+2. Change from: `postgres_password = os.getenv("POSTGRES_PASSWORD", "changeme")`
+3. Change to: Raise error if not set
+```python
+postgres_password = os.getenv("POSTGRES_PASSWORD")
+if not postgres_password:
+    raise ValueError("POSTGRES_PASSWORD environment variable must be set")
+```
+4. Search for other hardcoded defaults: `grep -r "changeme" --include="*.py"`
+5. Fix any other occurrences found
+
+---
+
+#### Task 1.3: Add PostgreSQL Connection Pooling
+**Status**: ❌ Scalability blocker
+**File**: `aggregator/signal_aggregator.py`
+**Issue**: Single database connection causes bottleneck under load
+
+**Implementation Steps**:
+1. Install `psycopg2-pool` or use `psycopg2.pool`
+2. Modify `__init__` to create connection pool instead of single connection:
+```python
+from psycopg2 import pool
+
+# In __init__:
+self.pg_pool = pool.ThreadedConnectionPool(
+    minconn=2,
+    maxconn=10,
+    **self.pg_params
+)
+```
+3. Modify all DB operations to get/return connections from pool:
+```python
+def _store_signal_db(self, signal: Signal) -> None:
+    conn = self.pg_pool.getconn()
+    try:
+        with conn.cursor() as cursor:
+            cursor.execute(...)
+        conn.commit()
+    except Exception as e:
+        conn.rollback()
+        raise
+    finally:
+        self.pg_pool.putconn(conn)
+```
+4. Update `disconnect()` to close pool: `self.pg_pool.closeall()`
+5. Update health check to test pool connection
+
+---
+
+#### Task 1.4: Fix Race Condition in Signal Buffer
+**Status**: ❌ Data loss risk
+**File**: `aggregator/signal_aggregator.py:294-296`
+**Issue**: New signals arriving during consensus can be lost
+
+**Implementation Steps**:
+1. Locate `generate_consensus()` method (line 263)
+2. Change buffer clearing logic to only remove processed signals:
+```python
+# BEFORE (line 294-296):
+if consensus and consensus.confidence >= self.MIN_CONSENSUS_CONFIDENCE:
+    self.signal_buffer[key] = []
+
+# AFTER:
+if consensus and consensus.confidence >= self.MIN_CONSENSUS_CONFIDENCE:
+    # Only remove signals that were processed (by timestamp)
+    cutoff_time = consensus.timestamp
+    self.signal_buffer[key] = [
+        s for s in self.signal_buffer[key]
+        if s.timestamp > cutoff_time
+    ]
+```
+3. Add unit test for race condition scenario
+
+---
+
+#### Task 1.5: Implement Performance Feedback Integration
+**Status**: ❌ Adaptive learning broken
+**Issue**: Freqtrade doesn't call `/performance/{consensus_id}` endpoint - learning never happens
+
+**Implementation Steps**:
+1. Create callback hook in AISwarmStrategy for trade close events
+2. Add to `strategies/AISwarmStrategy.py`:
+```python
+def custom_exit_callback(self, trade: Trade, order: Order, **kwargs) -> None:
+    """Called when trade closes - report to aggregator"""
+    try:
+        # Determine success
+        success = trade.close_profit_pct > 0
+
+        # Get consensus_id from trade metadata (need to store on entry)
+        consensus_id = trade.get('consensus_id')
+        if consensus_id:
+            requests.post(
+                f"http://signal_aggregator:8000/performance/{consensus_id}",
+                params={"success": success},
+                timeout=5
+            )
+    except Exception as e:
+        logger.warning(f"Failed to report performance: {e}")
+```
+3. Store consensus_id in trade entry (modify `confirm_trade_entry`)
+4. Test end-to-end feedback loop
+
+---
+
+### Priority 2: HIGH (Fix Before Extended Testing)
+
+#### Task 2.1: Convert Synchronous DB to Async
+**File**: `aggregator/signal_aggregator.py:493-546`
+**Issue**: Synchronous psycopg2 blocks async event loop
+
+**Implementation Steps**:
+1. Replace psycopg2 with asyncpg
+2. Update requirements: `asyncpg>=0.29.0`
+3. Reference: `signal_aggregator_asyncpg_broken.py` for partial implementation
+4. Key changes:
+   - `psycopg2.connect()` → `await asyncpg.create_pool()`
+   - `cursor.execute()` → `await conn.execute()`
+   - All DB methods must be `async def`
+5. Update api.py to await DB operations
+
+---
+
+#### Task 2.2: Add Bounds Checking to Position Sizing
+**File**: `strategies/AISwarmStrategy.py:426`
+**Issue**: Formula can produce negative values for confidence < 0.7
+
+**Implementation Steps**:
+1. Locate `custom_stake_amount()` method
+2. Add bounds checking:
+```python
+# Line 426, change:
+confidence_factor = (confidence - 0.7) / 0.3 * 0.5 + 0.5
+
+# To:
+confidence_factor = max(0.1, min(1.0, (confidence - 0.7) / 0.3 * 0.5 + 0.5))
+```
+3. Add similar bounds to quality_factor and conflict_penalty
+4. Add unit tests for edge cases
+
+---
+
+#### Task 2.3: Add API Rate Limiting
+**File**: `aggregator/api.py`
+**Issue**: No rate limiting allows agents to flood system
+
+**Implementation Steps**:
+1. Install slowapi: `pip install slowapi`
+2. Add rate limiter to api.py:
+```python
+from slowapi import Limiter, _rate_limit_exceeded_handler
+from slowapi.util import get_remote_address
+from slowapi.errors import RateLimitExceeded
+
+limiter = Limiter(key_func=get_remote_address)
+app.state.limiter = limiter
+app.add_exception_handler(RateLimitExceeded, _rate_limit_exceeded_handler)
+
+@app.post("/signal", status_code=201)
+@limiter.limit("60/minute")  # 60 signals per minute per IP
+async def submit_signal(...):
+```
+3. Add to Docker requirements
+4. Test rate limiting works
+
+---
+
+#### Task 2.4: Add Freqtrade Container Health Check
+**File**: `docker-compose.yml`
+**Issue**: No detection if Freqtrade crashes
+
+**Implementation Steps**:
+1. Add healthcheck to freqtrade service:
+```yaml
+freqtrade:
+    ...
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8080/api/v1/ping"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 60s
+```
+2. Note: May need to enable API in freqtrade config
+3. Alternative: Check process is running
+
+---
+
+### Priority 3: MEDIUM (Improve Code Quality)
+
+#### Task 3.1: Create Base Agent Class
+**Files**: `agents/*.py`
+**Issue**: Duplicate code across agent implementations
+
+**Implementation Steps**:
+1. Create `agents/base_agent.py`:
+```python
+from abc import ABC, abstractmethod
+import requests
+import logging
+
+class BaseAgent(ABC):
+    def __init__(self, aggregator_url: str, source_name: str):
+        self.aggregator_url = aggregator_url
+        self.source_name = source_name
+        self.logger = logging.getLogger(self.__class__.__name__)
+
+    def send_signal(self, pair: str, signal_type: str,
+                   confidence: float, timeframe: str,
+                   metadata: dict, reasoning: str) -> bool:
+        """Common signal submission logic"""
+        signal_data = {
+            "source": self.source_name,
+            "signal_type": signal_type,
+            "pair": pair,
+            "confidence": confidence,
+            "timeframe": timeframe,
+            "metadata": metadata,
+            "reasoning": reasoning
+        }
+        try:
+            response = requests.post(
+                f"{self.aggregator_url}/signal",
+                json=signal_data,
+                timeout=10
+            )
+            return response.status_code == 201
+        except Exception as e:
+            self.logger.error(f"Signal submission failed: {e}")
+            return False
+
+    @abstractmethod
+    async def analyze(self, pair: str, timeframe: str) -> dict:
+        """Implement analysis logic - must return signal dict"""
+        pass
+```
+2. Refactor existing agents to extend BaseAgent
+3. Remove duplicate send_signal code from each agent
+
+---
+
+#### Task 3.2: Add Comprehensive Integration Tests
+**File**: `tests/integration/` (CREATE)
+**Issue**: Only 248 lines of tests, many incomplete
+
+**Implementation Steps**:
+1. Create test directory structure:
+```
+tests/
+├── integration/
+│   ├── __init__.py
+│   ├── test_signal_flow.py
+│   ├── test_consensus_generation.py
+│   └── test_performance_feedback.py
+├── conftest.py (update with fixtures)
+```
+2. Add Docker-based integration tests using testcontainers
+3. Test complete signal → consensus → trade flow
+4. Add CI/CD pipeline to run tests
+
+---
+
+#### Task 3.3: Implement Circuit Breaker Pattern
+**Files**: `aggregator/signal_aggregator.py`, `strategies/AISwarmStrategy.py`
+**Issue**: No graceful degradation on service failures
+
+**Implementation Steps**:
+1. Install pybreaker: `pip install pybreaker`
+2. Add circuit breaker for Redis operations:
+```python
+from pybreaker import CircuitBreaker
+
+redis_breaker = CircuitBreaker(fail_max=3, reset_timeout=60)
+
+@redis_breaker
+async def _publish_signal(self, signal: Signal) -> None:
+    # existing code
+```
+3. Add fallback behavior when circuit open
+4. Add circuit breaker for PostgreSQL operations
+5. Log circuit state changes
+
+---
+
+### Priority 4: LOW (Nice to Have)
+
+#### Task 4.1: Add Type Hints Throughout
+- `agents/technical_analysis_agent.py` - Missing type hints
+- `agents/mock_testing_agent.py` - Missing type hints
+- Run `mypy` for type checking
+
+#### Task 4.2: Extract Magic Numbers to Config
+- Create `config/constants.py` with all threshold values
+- Document why each value was chosen
+- Make configurable via environment variables
+
+#### Task 4.3: Add Historical Signal Replay for Backtesting
+- Log all consensus signals to database with full context
+- Build replay mode for AISwarmStrategy
+- Enable proper backtesting of AI consensus approach
+
+---
+
+### Implementation Order (Recommended)
+
+**Session 1**: Tasks 1.1 (init.sql) + 1.2 (passwords) - Unblock system startup
+**Session 2**: Tasks 1.3 (pooling) + 1.4 (race condition) - Fix data reliability
+**Session 3**: Task 1.5 (feedback loop) - Enable adaptive learning
+**Session 4**: Tasks 2.1-2.4 - High priority improvements
+**Session 5**: Tasks 3.1-3.3 - Code quality improvements
+**Session 6**: Integration testing + validation
+
+### Verification Checklist
+
+After completing all critical tasks, verify:
+- [ ] `docker-compose up -d` starts all services
+- [ ] `curl http://localhost:8000/health` returns healthy
+- [ ] Database tables exist with correct schema
+- [ ] Mock agent can submit signals
+- [ ] Consensus generates with 2+ agreeing signals
+- [ ] Performance feedback updates source weights
+- [ ] No hardcoded passwords in codebase
+- [ ] Rate limiting prevents flood attacks
+
+---
+
+### Previous Session Status (Pre-Audit)
+
 **Last Completed**: Phase 4 - Full Hyperopt Optimization ✅
 
-**What We Just Accomplished**:
+**What We Accomplished Previously**:
 - ✅ **100 EPOCHS COMPLETE**: Full hyperopt ran overnight, found optimal parameters
 - ⚡ **99.4% FASTER TRADES**: Optimized params achieve similar profits in 38 minutes vs 4+ days
 - 📊 **BEST RESULT (Epoch 9)**: 6 trades, 100% win, +2.03% profit, 1.55 Sharpe ratio
@@ -79,10 +518,14 @@ trailing_only_offset_is_reached = True
 - ✅ Phase 2: Run baseline backtests (6 trades, 100% win, +2.85% profit)
 - ✅ Phase 3: Hyperopt parameter optimization (5-epoch discovery)
 - ✅ Phase 4: Full hyperopt optimization (100 epochs, optimal params found)
-- ⏳ Phase 5: Create automation scripts (OPTIONAL - low priority)
-- ⏳ Phase 6: Final documentation and integration (HIGH PRIORITY)
+- ✅ **Expert Code Audit**: Completed Dec 10, 2025 (identified 12 improvement areas)
+- 🔴 **Infrastructure Fixes**: CRITICAL - See Improvement Roadmap above
+- ⏳ Phase 5: Create automation scripts (LOW priority - deferred)
+- ⏳ Phase 6: Final documentation and integration (AFTER infrastructure fixes)
 
 **Key Insight**: Optimized parameters trade 157x faster with similar profits - a game-changer for capital efficiency!
+
+**IMPORTANT**: Do NOT proceed to live trading until all Priority 1 tasks in the Improvement Roadmap are complete.
 
 ---
 
